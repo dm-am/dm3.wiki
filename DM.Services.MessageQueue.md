@@ -13,7 +13,7 @@
 
 К телу сообщения особо нет требований - желательно, чтобы это был сериализуемый POCO объект.
 
-### Как отправить сообщение?
+### Как инъектить продюсер?
 
 Есть два способа, один простой, а другой позволяет больше гибкости, но мы категорически призываем использовать именно простой - гибкий нужен для особых случаев, когда иначе ну никак.
 
@@ -83,13 +83,25 @@ public class Startup
     public void Configure(IApplicationBuilder appBuilder,
         IConsumerBuilder<string, SomeMessage> consumerBuilder)
     {
-        consumerBuilder.BuildRabbit(new RabbitConsumerParameters("consumer-tag", ProcessingOrder.Sequential)
+        consumerBuilder.BuildRabbit<SomeHandler>(new RabbitConsumerParameters("consumer-tag", ProcessingOrder.Sequential)
         {
-            ExchangeName = "some-service.messages", // избегайте тавтологии в именах очередей и бирж (не используйте слов exchange и queue)
-            
-            
-        });
+            ExchangeName = "some-service.messages", // Избегайте тавтологии в именах очередей и бирж (не используйте слов exchange и queue)
+            ExchangeType = ExchangeType.Topic,
+            QueueName = "some-service.messages-to-process",
+            RoutingKeys = new[] {"route1", "route2.*"},
+            Exclusive = false,
+            DeadLetterExchange = "some-service.messages-unprocessed",
+            MaxProcessingAnticipation = TimeSpan.FromSeconds(10)
+        }).Start(); // Не забудьте запустить консюмер!
     }
     // ........
 }
 ```
+
+Если очень хочется, можно инъектить сразу консюмер. Для этого нужно совершить те же телодвижения, что и для инъекции продюсера. Но в отличие от продюсера - это смысла никакого не имеет. Используйте построитель.
+
+## Как слушать сообщения?
+
+Выше мы вызвали метод `BuildRabbit<THandler>(RabbitConsumerParameters parameters)`, который требует generic-параметр, реализующий интерфейс `IMessageHandler<TMessage>`. Он должен быть зарегистрирован, и может иметь любой цикл жизни. Не забывайте, что синглтон-зависимости не должны быть stateful. В нашем случае каждое входящее сообщение будет создавать свой скоуп и резолвить хендлер в этом скоупе, поэтому `Transient` и `Scoped` регистрации технически означают одно и то же для хендлера.
+
+Обработчик принимает сообщение, а на выход должен вернуть результат обработки, который влияет на то, какой ответ будет отправлен брокеру - ack/nack/reject.
