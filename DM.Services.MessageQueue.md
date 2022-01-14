@@ -63,7 +63,7 @@ public class Startup
             {
                 ExchangeName = "some-service.messages",
                 ExchangeType = ExchangeType.Topic
-            })
+            }))
             .SingleInstance();
     }
     // ........
